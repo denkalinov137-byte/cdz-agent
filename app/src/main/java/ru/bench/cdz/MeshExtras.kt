@@ -136,43 +136,7 @@ class MeshExtras(private val cfg: Config, private val log: LogStore) {
     }
 
     /** Рассекреченный рейтинг класса: общий или по конкретному предмету. */
-    fun classRank(subjectId: Long? = null): List<RankItem> {
-        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-        var url = cfg.schoolBaseUrl.trimEnd('/') + "/api/ej/rating/v1/rank/class" +
-            "?personId=" + URLEncoder.encode(cfg.contingentGuid, "UTF-8") +
-            "&classUnitId=" + cfg.classUnitId +
-            "&date=$today"
-        if (subjectId != null) url += "&subjectId=$subjectId"
-        val r = Http.call("GET", url, null, headers(), log, "MESH_RANK_CLASS")
-        if (r.code !in 200..299) {
-            log.meta("RANK_ERR", "http=${r.code}", r.body.take(500))
-            return emptyList()
-        }
-        val arr = if (r.body.trimStart().startsWith("[")) JSONArray(r.body) else JSONArray()
-        val raw = mutableListOf<Triple<String, Int, Double>>() // guid, place, avg
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val guid = first(o, "personId", "person_id")
-            val rk = o.optJSONObject("rank") ?: o
-            val place = first(rk, "rankPlace", "rank_place").toIntOrNull() ?: 0
-            val avg = first(rk, "averageMarkFive", "average_mark_five", "averageMark").toDoubleOrNull() ?: 0.0
-            raw.add(Triple(guid, place, avg))
-        }
-        val names = resolveNames(raw.map { it.first }.filter { it.isNotBlank() })
-        val out = raw.map { (guid, place, avg) ->
-            val me = guid.equals(cfg.contingentGuid, true)
-            RankItem(
-                guid = guid,
-                place = place,
-                avg = avg,
-                status = "",
-                name = if (me) "Вы" else names[guid.lowercase()].orEmpty(),
-                isMe = me
-            )
-        }.sortedBy { if (it.place > 0) it.place else 9999 }
-        log.meta("RANK_CLASS", "subject=$subjectId участников=${out.size}")
-        return out
-    }
+    fun classRank(subjectId: Long? = null) = classRank(subjectId, null)
 
     /** Сопоставляем анонимные personId (guid) с именами. */
     private fun resolveNames(guids: List<String>): Map<String, String> {
@@ -224,6 +188,173 @@ class MeshExtras(private val cfg: Config, private val log: LogStore) {
             }
         }
         log.meta("DEANON", "guid=${guids.size} имен=${out.size}")
+        return out
+    }
+
+    /** Одноклассники: guid → имя (через persons/search). */
+    fun classmates(): List<Pair<String, String>> {
+        if (cfg.classUid.isBlank()) return emptyList()
+        val url = cfg.schoolBaseUrl.trimEnd('/') + "/api/gamification/v1/persons/search"
+        val body = JSONObject().put("filters", JSONObject().put("classUid", cfg.classUid)).toString()
+        val r = Http.call("POST", url, body, headers(mapOf("Content-Type" to "application/json")), log, "MESH_CLASSMATES")
+        if (r.code !in 200..299) return emptyList()
+        val arr = if (r.body.trimStart().startsWith("[")) JSONArray(r.body) else JSONArray()
+        val out = mutableListOf<Pair<String, String>>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val guid = first(o, "gamificationId", "id", "personId")
+            val name = "${first(o, "firstName", "first_name")} ${first(o, "lastName", "last_name")}".trim()
+            if (guid.isNotBlank() && name.isNotBlank()) out.add(guid to name)
+        }
+        log.meta("CLASSMATES", "найдено ${out.size}")
+        return out
+    }
+
+    /** Фото по userUuid (personId часто совпадает). */
+    fun avatar(guid: String): String? {
+        val url = cfg.schoolBaseUrl.trimEnd('/') + "/api/avatarmanagement/v1/" +
+            URLEncoder.encode(guid, "UTF-8")
+        val r = Http.call("GET", url, null, headers(), log, "MESH_AVATAR")
+        if (r.code !in 200..299) return null
+        val arr = if (r.body.trimStart().startsWith("[")) JSONArray(r.body) else JSONArray()
+        val o = (0 until arr.length()).map { arr.optJSONObject(it) }
+            .firstOrNull { it?.optBoolean("default") == true } ?: arr.optJSONObject(0)
+        return o?.let { first(it, "url", "file_url", "link") }.takeIf { !it.isNullOrBlank() }
+    }
+
+    /** Рейтинг по звёздам с именами. */
+    fun starsRating(): List<String> {
+        if (cfg.classUid.isBlank()) return emptyList()
+        val url = cfg.schoolBaseUrl.trimEnd('/') + "/api/gamification/v1/persons/rating"
+        val body = JSONObject()
+            .put("filters", JSONObject().put("classUid", cfg.classUid))
+            .put("pagination", JSONObject().put("pageNumber", 1).put("pageSize", 50))
+            .toString()
+        val r = Http.call("POST", url, body, headers(mapOf("Content-Type" to "application/json")), log, "MESH_STARS_RATING")
+        if (r.code !in 200..299) return emptyList()
+        val o = JSONObject(r.body)
+        val arr = o.optJSONArray("content") ?: o.optJSONArray("items") ?: JSONArray()
+        val out = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val it = arr.optJSONObject(i) ?: continue
+            val name = "${first(it, "firstName", "first_name")} ${first(it, "lastName", "last_name")}".trim()
+            out.add("${first(it, "rating", "position")}. ${name.ifBlank { first(it, "gamificationId") }} — ${first(it, "spentPoints", "spent_points")} звёзд")
+        }
+        return out
+    }
+
+    /** Рейтинг на конкретную дату (по уроку). */
+    fun classRankWithDate(date: String): List<RankItem> = classRank(null, date)
+
+    fun classRank(subjectId: Long?, date: String? = null): List<RankItem> {
+        var url = cfg.schoolBaseUrl.trimEnd('/') + "/api/ej/rating/v1/rank/class" +
+            "?personId=" + URLEncoder.encode(cfg.contingentGuid, "UTF-8") +
+            "&classUnitId=" + cfg.classUnitId +
+            "&date=" + (date ?: java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()))
+        if (subjectId != null) url += "&subjectId=$subjectId"
+        val r = Http.call("GET", url, null, headers(), log, "MESH_RANK_CLASS")
+        if (r.code !in 200..299) {
+            log.meta("RANK_ERR", "http=${r.code}", r.body.take(500))
+            return emptyList()
+        }
+        val arr = if (r.body.trimStart().startsWith("[")) JSONArray(r.body) else JSONArray()
+        val names = resolveNames((0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let { o -> first(o, "personId", "person_id") } })
+        val out = mutableListOf<RankItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val guid = first(o, "personId", "person_id")
+            val rk = o.optJSONObject("rank") ?: o
+            val me = guid.equals(cfg.contingentGuid, true)
+            out.add(
+                RankItem(
+                    guid = guid,
+                    place = first(rk, "rankPlace", "rank_place").toIntOrNull() ?: 0,
+                    avg = first(rk, "averageMarkFive", "average_mark_five", "averageMark").toDoubleOrNull() ?: 0.0,
+                    status = first(rk, "rankStatus", "rank_status"),
+                    name = if (me) "Вы" else names[guid.lowercase()].orEmpty(),
+                    isMe = me
+                )
+            )
+        }
+        log.meta("RANK_CLASS", "subject=$subjectId date=$date участников=${out.size}")
+        return out.sortedBy { if (it.place > 0) it.place else 9999 }
+    }
+
+    /** Именинники класса. */
+    fun birthdays(): List<String> {
+        if (cfg.classUid.isBlank()) return emptyList()
+        val url = cfg.schoolBaseUrl.trimEnd('/') + "/api/gamification/v1/persons/search"
+        val body = JSONObject().put("filters", JSONObject().put("classUid", cfg.classUid)).toString()
+        val r = Http.call("POST", url, body, headers(mapOf("Content-Type" to "application/json")), log, "MESH_BIRTHDAYS")
+        if (r.code !in 200..299) return emptyList()
+        val arr = if (r.body.trimStart().startsWith("[")) JSONArray(r.body) else JSONArray()
+        val out = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optBoolean("isBirthdayToday")) {
+                out.add("${first(o, "firstName", "first_name")} ${first(o, "lastName", "last_name")}".trim())
+            }
+        }
+        return out
+    }
+
+    /** Распределение оценок по классу: идём по своим оценкам и читаем class_results. */
+    fun classDistribution(): String {
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val cal = java.util.Calendar.getInstance()
+        val to = Date()
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -30)
+        val url = "$mobile/marks?student_id=${cfg.meshStudentId}&from=${fmt.format(cal.time)}&to=${fmt.format(to)}"
+        val r = Http.call("GET", url, null, headers(), log, "MESH_MARKS_FOR_DIST")
+        if (r.code !in 200..299) return "Не удалось получить оценки"
+        val arr = payload(r.body)
+        val sb = StringBuilder("Как класс справился с заданиями:\n\n")
+        var found = 0
+        for (i in 0 until arr.length()) {
+            val mark = arr.optJSONObject(i) ?: continue
+            val id = first(mark, "id")
+            if (id.isBlank() || found >= 5) continue
+            val d = Http.call("GET", "$mobile/marks/$id?person_id=${cfg.contingentGuid}", null, headers(), log, "MESH_MARK_DETAIL")
+            if (d.code !in 200..299) continue
+            val o = JSONObject(d.body)
+            val cr = o.optJSONObject("class_results") ?: continue
+            val dist = cr.optJSONArray("marks_distributions") ?: continue
+            sb.append("${first(mark, "subject_name", "subject")} ${first(mark, "date")}:\n")
+            for (j in 0 until dist.length()) {
+                val x = dist.optJSONObject(j) ?: continue
+                val markValue = x.optJSONObject("mark_value")
+                val value = markValue?.keys()?.next().orEmpty()
+                sb.append("  оценка $value — ${first(x, "percentage_of_students")}% класса\n")
+            }
+            sb.appendLine()
+            found++
+        }
+        return if (found == 0) "МЭШ не отдаёт распределение по этим оценкам" else sb.toString()
+    }
+
+    /** Турникеты: посещения одноклассников. */
+    fun visits(): List<String> {
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val cal = java.util.Calendar.getInstance()
+        val to = Date()
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -7)
+        val from = fmt.format(cal.time)
+        val until = fmt.format(to)
+        val out = mutableListOf<String>()
+        for ((guid, name) in classmates().take(10)) {
+            val url = cfg.schoolBaseUrl.trimEnd('/') + "/api/pass/entrances/v1/visit_durations" +
+                "?personId=" + URLEncoder.encode(guid, "UTF-8") + "&from=$from&to=$until"
+            val r = Http.call("GET", url, null, headers(), log, "MESH_VISITS")
+            if (r.code !in 200..299) continue
+            val o = JSONObject(r.body)
+            val arr = o.optJSONArray("payload") ?: JSONArray()
+            var last = ""
+            for (i in 0 until arr.length()) {
+                val d = arr.optJSONObject(i) ?: continue
+                last = "${first(d, "date")} ${first(d, "visits")}"
+            }
+            if (last.isNotBlank()) out.add("$name: $last")
+        }
         return out
     }
 
