@@ -32,6 +32,7 @@
         <activity android:name=".DebugActivity" android:exported="false" />
         <activity android:name=".CdzWebViewActivity" android:exported="false" />
         <activity android:name=".InfoActivity" android:exported="false" />
+        <activity android:name=".DeanonActivity" android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
