@@ -37,6 +37,14 @@ class Config(ctx: Context) {
         get() = p.getString("contingentGuid", "") ?: ""
         set(v) { p.edit().putString("contingentGuid", v).apply() }
 
+    var classUnitId: String
+        get() = p.getString("classUnitId", "") ?: ""
+        set(v) { p.edit().putString("classUnitId", v).apply() }
+
+    var classUid: String
+        get() = p.getString("classUid", "") ?: ""
+        set(v) { p.edit().putString("classUid", v).apply() }
+
     var mesRoleId: String
         get() = p.getString("mesRoleId", "2:1") ?: "2:1"
         set(v) { p.edit().putString("mesRoleId", v).apply() }
