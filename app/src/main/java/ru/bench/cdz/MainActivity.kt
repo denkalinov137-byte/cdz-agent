@@ -243,12 +243,12 @@ class MainActivity : Activity() {
                     isAllCaps = false
                     layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
                     setOnClickListener {
-                        toast("Получаю задания…")
-                        app.engine.fetchDebug(hw) { raw, prompt ->
+                        if (hw.materialUuid.isBlank()) {
+                            toast("У задания нет материала — открой его в МЭШ")
+                        } else {
                             startActivity(
-                                Intent(this@MainActivity, DebugActivity::class.java)
-                                    .putExtra("raw", raw)
-                                    .putExtra("prompt", prompt)
+                                Intent(this@MainActivity, CdzWebViewActivity::class.java)
+                                    .putExtra("uuid", hw.materialUuid)
                             )
                         }
                     }
