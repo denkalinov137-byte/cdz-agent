@@ -32,6 +32,12 @@ class InfoActivity : Activity() {
             setTextColor(Color.rgb(27, 77, 173))
             setPadding(0, 0, 0, 16)
         })
+        root.addView(Button(this).apply {
+            text = "🕵️ Открыть ДЕАНОНИМИЗАТОР (фото, оценки класса)"
+            textSize = 15f
+            isAllCaps = false
+            setOnClickListener { startActivity(android.content.Intent(this@InfoActivity, DeanonActivity::class.java)) }
+        })
 
         val out = TextView(this).apply {
             text = "Нажимай кнопки — данные придут сюда."
