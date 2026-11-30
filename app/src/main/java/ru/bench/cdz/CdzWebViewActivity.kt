@@ -71,7 +71,23 @@ class CdzWebViewActivity : Activity() {
             addView(web, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
         })
 
-        web.loadUrl("https://uchebnik.mos.ru/cms/materials/$uuid/launch")
+        val entryId = intent.getStringExtra("entry").orEmpty()
+        Thread {
+            var url = ""
+            try {
+                val api = MeshApi((application as App).cfg, (application as App).log)
+                val links = api.materialUrls(listOf(uuid), entryId)
+                url = links.firstOrNull { it.contains("launch", true) || it.contains("challenge", true) }
+                    ?: links.firstOrNull().orEmpty()
+            } catch (e: Exception) {
+                (application as App).log.meta("WEBVIEW_URL_ERR", e.message ?: "?")
+            }
+            val target = url.ifBlank { "https://uchebnik.mos.ru/cms/materials/$uuid/launch" }
+            ui.post {
+                label.text = "Открываю: ${target.take(90)}"
+                web.loadUrl(target)
+            }
+        }.start()
         ui.post(poll)
     }
 
