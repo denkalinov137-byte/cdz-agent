@@ -112,6 +112,9 @@ class MainActivity : Activity() {
         content.addView(bigButton("🤖 Выбрать роутер / нейросеть") {
             startActivity(Intent(this@MainActivity, ModelActivity::class.java))
         })
+        content.addView(bigButton("📊 Оценки, рейтинг, задания за звёзды") {
+            startActivity(Intent(this@MainActivity, InfoActivity::class.java))
+        })
 
         // ШАГ 3
         content.addView(step("ШАГ 3. Выбери тест"))
