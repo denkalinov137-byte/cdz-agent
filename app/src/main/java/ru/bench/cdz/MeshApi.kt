@@ -122,7 +122,8 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
             r.body.trimStart().startsWith("[") -> JSONArray(r.body)
             else -> {
                 val o = JSONObject(r.body)
-                o.optJSONArray("homeworks")
+                o.optJSONArray("payload")
+                    ?: o.optJSONArray("homeworks")
                     ?: o.optJSONArray("items")
                     ?: o.optJSONArray("content")
                     ?: o.optJSONObject("data")?.optJSONArray("items")
@@ -141,6 +142,8 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
             val entryId = firstOf(o, "homework_entry_student_id", "entry_id", "id")
             val id = firstOf(o, "id", "homework_id", "homework_entry_student_id")
             val status = firstOf(o, "state", "status", "execution_status")
+            val done = o.optBoolean("is_done") ||
+                status.equals("done", true) || status.equals("completed", true)
             out.add(
                 HwItem(
                     id = id,
@@ -148,7 +151,7 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
                     subject = subject,
                     date = date,
                     status = status,
-                    isDone = status.equals("done", true) || status.equals("completed", true),
+                    isDone = done,
                     materialUuid = uuid,
                     entryId = entryId,
                     url = urlHint,
