@@ -169,23 +169,27 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
         try {
             if (text.trimStart().startsWith("[")) {
                 val arr = JSONArray(text)
+                // Настоящее ЦДЗ — только режим "execute" (как в официальном клиенте).
+                // "learn" и "homework_creation" — обычные материалы, не тесты.
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
+                    val mode = o.optString("selected_mode")
+                    if (!mode.equals("execute", true)) continue
                     val uuids = o.optJSONArray("uuids")
                     if (uuids != null && uuids.length() > 0) {
                         val u = uuids.optString(0)
                         if (u.isNotBlank()) return u to ""
                     }
-                    val mode = o.optString("selected_mode")
-                    if (mode.equals("execute", true)) {
-                        val direct = firstOf(o, "url", "link", "launch_url")
-                        if (direct.isNotBlank()) return "" to direct
-                    }
+                    val direct = firstOf(o, "url", "link", "launch_url")
+                    if (direct.isNotBlank()) return "" to direct
                 }
             } else {
                 val o = JSONObject(text)
-                val u = firstOf(o, "uuid", "material_id", "materialId")
-                if (u.isNotBlank()) return u to ""
+                val mode = o.optString("selected_mode")
+                if (mode.equals("execute", true) || mode.isBlank()) {
+                    val u = firstOf(o, "uuid", "material_id", "materialId")
+                    if (u.isNotBlank()) return u to ""
+                }
             }
         } catch (e: Exception) {
             log.meta("MATERIAL_PARSE_ERR", e.message ?: "?", text.take(500))
