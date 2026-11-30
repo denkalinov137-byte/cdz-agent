@@ -249,6 +249,7 @@ class MainActivity : Activity() {
                             startActivity(
                                 Intent(this@MainActivity, CdzWebViewActivity::class.java)
                                     .putExtra("uuid", hw.materialUuid)
+                                    .putExtra("entry", hw.entryId)
                             )
                         }
                     }
