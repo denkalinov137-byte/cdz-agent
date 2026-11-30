@@ -199,18 +199,46 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
         val enc = URLEncoder.encode(materialUuid, "UTF-8")
         val url = cfg.schoolBaseUrl.trimEnd('/') + "/" + cfg.ejPrefix.trim('/') +
             "/partners/v1/homeworks/launch?material_id=$enc&homework_entry_id=$entryId"
-        val h = headers(mapOf("x-mes-role" to "student"))
-        val r = Http.call("GET", url, null, h, log, "MESH_LAUNCH", followRedirects = false)
-        val candidates = listOfNotNull(
-            r.location(),
-            if (r.body.trimStart().startsWith("{")) {
-                val o = JSONObject(r.body)
-                firstOf(o, "url", "link", "launch_url")
-            } else r.body.trim().takeIf { it.startsWith("http") }
+        val token = cfg.bearer()
+        val pids = listOfNotNull(
+            cfg.meshProfileId.takeIf { it.isNotBlank() },
+            cfg.meshStudentId.takeIf { it.isNotBlank() },
+            cfg.jwtSub().takeIf { it.isNotBlank() }
+        ).distinct().ifEmpty { listOf("0") }
+
+        var lastCode = 0
+        var lastBody = ""
+        for (pid in pids) {
+            val h = headers(
+                mapOf(
+                    "x-mes-role" to "student",
+                    "Auth-Token" to token,
+                    "Profile-Id" to pid
+                )
+            )
+            val r = Http.call("GET", url, null, h, log, "MESH_LAUNCH", followRedirects = false)
+            lastCode = r.code
+            lastBody = r.body
+            val candidates = listOfNotNull(
+                r.location(),
+                if (r.body.trimStart().startsWith("{")) {
+                    val o = JSONObject(r.body)
+                    firstOf(o, "url", "link", "launch_url")
+                } else r.body.trim().takeIf { it.startsWith("http") }
+            )
+            val resolved = candidates.mapNotNull { normalizeLaunch(it) }.firstOrNull()
+            if (!resolved.isNullOrBlank()) {
+                log.meta("LAUNCH", "material=$materialUuid entry=$entryId pid=$pid http=${r.code} OK")
+                return resolved
+            }
+            if (r.code !in 400..499 || !r.body.contains("access_denied", true)) break
+        }
+        log.meta(
+            "LAUNCH_ERR",
+            "material=$materialUuid entry=$entryId http=$lastCode pid=${pids.joinToString("/")}",
+            lastBody.take(1000)
         )
-        val resolved = candidates.mapNotNull { normalizeLaunch(it) }.firstOrNull()
-        log.meta("LAUNCH", "material=$materialUuid entry=$entryId http=${r.code} resolved=${resolved ?: "нет"}")
-        return resolved
+        return null
     }
 
     private fun normalizeLaunch(c: String): String? {
