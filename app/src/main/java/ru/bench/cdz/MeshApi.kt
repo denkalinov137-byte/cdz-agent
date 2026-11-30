@@ -237,9 +237,21 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
                 }
             }
         }
+        // Обычные (не геймификационные) задания запускаются через универсальный launcher.
+        val activity = "https://uchebnik.mos.ru/cms/materials/$materialUuid/launch"
+        val launcherUrl = cfg.schoolBaseUrl.trimEnd('/') + "/api/launcher/v1/launch?activity_url=" +
+            URLEncoder.encode(activity, "UTF-8")
+        val h = headers(mapOf("x-mes-role" to "student", "Auth-Token" to token))
+        val lr = Http.call("GET", launcherUrl, null, h, log, "MESH_LAUNCHER", followRedirects = false)
+        val alt = listOfNotNull(lr.location(), lr.body.trim().takeIf { it.startsWith("http") })
+            .mapNotNull { normalizeLaunch(it) }.firstOrNull()
+        if (!alt.isNullOrBlank()) {
+            log.meta("LAUNCH", "через launcher: $alt")
+            return alt
+        }
         log.meta(
             "LAUNCH_ERR",
-            "material=$materialUuid entry=$entryId http=$lastCode pid=${pids.joinToString("/")}",
+            "material=$materialUuid entry=$entryId http=$lastCode pid=${pids.joinToString("/")} launcher=${lr.code}",
             lastBody.take(1000)
         )
         return null
