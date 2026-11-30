@@ -211,18 +211,11 @@ class MainActivity : Activity() {
             hwContainer.addView(hint("Ничего нет. Нажми «Обновить задания»."))
             return
         }
-        val groups = visible.groupBy { dayTitle(it.date) }.toSortedMap(
-            compareBy<String> {
-                when (it) {
-                    "СЕГОДНЯ" -> 0
-                    "ЗАВТРА" -> 1
-                    else -> 2
-                }
-            }.thenBy { it }
-        )
-        groups.forEach { (day, list) ->
+        // Группируем по ISO-дате — так порядок будет хронологическим.
+        val groups = visible.groupBy { it.date.substringBefore("T").trim() }.toSortedMap()
+        groups.forEach { (iso, list) ->
             val h = TextView(this).apply {
-                text = "$day  ·  ${list.size}"
+                text = "${dayTitle(iso)}  ·  ${list.size}"
                 textSize = 15f
                 setTextColor(BLUE)
                 setBackgroundColor(Color.rgb(220, 228, 250))
