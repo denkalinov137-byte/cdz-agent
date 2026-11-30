@@ -3,6 +3,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -21,3 +24,11 @@ jobs:
         with:
           name: cdz-agent-apk
           path: app/build/outputs/apk/debug/*.apk
+      - name: publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v1.0-api -y >/dev/null 2>&1 || true
+          gh release create v1.0-api app/build/outputs/apk/debug/*.apk \
+            --title "CDZ Agent v1.0-api" \
+            --notes "Первая версия с реальным API МЭШ/плеера ЦДЗ и полными JSONL-логами"
