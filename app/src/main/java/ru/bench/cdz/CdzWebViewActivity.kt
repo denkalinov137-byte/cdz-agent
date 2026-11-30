@@ -16,16 +16,16 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
 import org.json.JSONObject
-import java.net.URLDecoder
 
 /**
- * Открывает материал ЦДЗ в WebView с cookie МЭШ, ловит JSON заданий
- * и позволяет решить их нейросеть прямо здесь.
+ * Тест ЦДЗ прямо в WebView: сам находит challenge/attempt, получает вопросы,
+ * решает нейросетью и отправляет ответы в сессии браузера.
  */
 class CdzWebViewActivity : Activity() {
 
     private lateinit var web: WebView
     private lateinit var info: TextView
+    private lateinit var autoBtn: Button
     private lateinit var solveBtn: Button
     private lateinit var submitBtn: Button
     private lateinit var jsonBtn: Button
@@ -35,7 +35,7 @@ class CdzWebViewActivity : Activity() {
     private var rawJson = ""
     private var tasks: List<CdzTask> = emptyList()
     private var attemptId = ""
-    private var challengeUrl = ""
+    private var challengeId = ""
     private var answerPayloads = org.json.JSONArray()
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -47,7 +47,7 @@ class CdzWebViewActivity : Activity() {
         val token = cfg.bearer()
 
         info = TextView(this).apply {
-            text = "Загружаю тест… (${uuid.take(18)}…)"
+            text = "Открываю тест…\n${uuid.take(20)}"
             textSize = 14f
             setPadding(24, 20, 24, 8)
             setTextColor(Color.rgb(27, 77, 173))
@@ -75,6 +75,7 @@ class CdzWebViewActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 view?.evaluateJavascript(HOOK, null)
+                view?.evaluateJavascript(BOOTSTRAP, null)
             }
         }
 
@@ -84,19 +85,32 @@ class CdzWebViewActivity : Activity() {
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(16, 12, 16, 24)
+            setPadding(12, 10, 12, 20)
+        }
+        autoBtn = Button(this).apply {
+            text = "🚀 Решить и отправить"
+            textSize = 14f
+            isAllCaps = false
+            isEnabled = false
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+            setOnClickListener { solve(auto = true) }
+        }
+        root.addView(bar)
+        val bar2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(12, 4, 12, 20)
         }
         solveBtn = Button(this).apply {
-            text = "🤖 Решить ИИ"
-            textSize = 15f
+            text = "🤖 Решить"
+            textSize = 13f
             isAllCaps = false
             isEnabled = false
             layoutParams = LinearLayout.LayoutParams(0, -2, 2f)
-            setOnClickListener { solveWithAi() }
+            setOnClickListener { solve(auto = false) }
         }
         submitBtn = Button(this).apply {
             text = "📤 Отправить"
-            textSize = 14f
+            textSize = 13f
             isAllCaps = false
             isEnabled = false
             layoutParams = LinearLayout.LayoutParams(0, -2, 2f)
@@ -104,7 +118,7 @@ class CdzWebViewActivity : Activity() {
         }
         jsonBtn = Button(this).apply {
             text = "JSON"
-            textSize = 13f
+            textSize = 12f
             isAllCaps = false
             isEnabled = false
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -116,10 +130,8 @@ class CdzWebViewActivity : Activity() {
                 )
             }
         }
-        bar.addView(solveBtn)
-        bar.addView(submitBtn)
-        bar.addView(jsonBtn)
-        root.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        bar2.addView(solveBtn); bar2.addView(submitBtn); bar2.addView(jsonBtn)
+        root.addView(bar2, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
 
         val entryId = intent.getStringExtra("entry").orEmpty()
@@ -129,14 +141,14 @@ class CdzWebViewActivity : Activity() {
                 val api = MeshApi(cfg, (application as App).log)
                 val links = api.materialUrls(listOf(uuid), entryId)
                 url = links.firstOrNull { it.contains("challenge", true) }
-                    ?: links.firstOrNull { it.startsWith("https://uchebnik.mos.ru") }
+                    ?: links.firstOrNull { it.startsWith("https://uchebnik.mos.ru") && !it.contains("launch?") }
                     ?: links.firstOrNull().orEmpty()
             } catch (e: Exception) {
                 (application as App).log.meta("WEBVIEW_URL_ERR", e.message ?: "?")
             }
             val target = url.ifBlank { "https://uchebnik.mos.ru/cms/materials/$uuid/launch" }
             ui.post {
-                info.text = "Открываю: ${target.take(90)}"
+                info.text = "Открываю: ${target.take(80)}"
                 web.loadUrl(target)
             }
         }.start()
@@ -145,7 +157,6 @@ class CdzWebViewActivity : Activity() {
 
     private val poll = object : Runnable {
         override fun run() {
-            if (captured) return
             web.evaluateJavascript("window.__cdzCap || ''") { result ->
                 val raw = runCatching { JSONObject("{\"v\":$result}").optString("v") }.getOrDefault("")
                 if (raw.length > 20 && (raw.contains("challenge", true) || raw.contains("\"tasks\"", true))) {
@@ -155,63 +166,75 @@ class CdzWebViewActivity : Activity() {
                     web.evaluateJavascript("window.__cdzAttempt || ''") { a ->
                         attemptId = runCatching { JSONObject("{\"v\":$a}").optString("v") }.getOrDefault("")
                     }
-                    web.evaluateJavascript("window.__cdzChallengeUrl || ''") { u ->
-                        challengeUrl = runCatching { JSONObject("{\"v\":$u}").optString("v") }.getOrDefault("")
+                    web.evaluateJavascript("window.__cdzChallengeId || ''") { c ->
+                        challengeId = runCatching { JSONObject("{\"v\":$c}").optString("v") }.getOrDefault("")
+                        if (challengeId.isBlank()) {
+                            challengeId = ExamApi((application as App).cfg, (application as App).log)
+                                .challengeId(web.url.orEmpty())
+                        }
+                        (application as App).log.meta(
+                            "WEBVIEW_TASKS",
+                            "задач=${tasks.size} cid=$challengeId aid=$attemptId",
+                            raw.take(10000)
+                        )
+                        info.text = "Вопросов: ${tasks.size}. cid=$challengeId attempt=${attemptId.take(8)}"
+                        autoBtn.isEnabled = tasks.isNotEmpty()
+                        solveBtn.isEnabled = tasks.isNotEmpty()
+                        jsonBtn.isEnabled = true
                     }
-                    (application as App).log.meta(
-                        "WEBVIEW_TASKS",
-                        "задач=${tasks.size} сырых=${raw.length} attempt=$attemptId",
-                        raw.take(10000)
-                    )
-                    info.text = "Заданий получено: ${tasks.size}. Нажми «Решить ИИ»."
-                    solveBtn.isEnabled = tasks.isNotEmpty()
-                    jsonBtn.isEnabled = true
                 }
             }
             tries++
-            if (tries < 180) ui.postDelayed(this, 1500)
+            if (tries < 240) ui.postDelayed(this, 1500)
         }
     }
 
-    private fun solveWithAi() {
+    private fun solve(auto: Boolean) {
         if (tasks.isEmpty()) return
+        autoBtn.isEnabled = false
         solveBtn.isEnabled = false
         info.text = "Считаю ответы…"
         Thread {
             try {
-                val cfg = (application as App).cfg
-                val brain: Brain = if (cfg.mode == "opencode") OpenCodeBrain(cfg) else OpenAIBrain(cfg)
+                val app = application as App
+                val brain: Brain = if (app.cfg.mode == "opencode") OpenCodeBrain(app.cfg) else OpenAIBrain(app.cfg)
                 val prompt = CdzParser.prompt(tasks)
                 val reply = brain.ask(SolverEngine.SYSTEM, prompt, null)
                 val answers = CdzParser.answers(reply.text)
-                (application as App).log.step(1, rawJson.hashCode(), prompt, reply.text, reply.ms)
-                val text = buildString {
-                    append("Ответы ИИ (${answers.size}/${tasks.size}):\n\n")
-                    tasks.forEachIndexed { i, t ->
-                        val a = answers[t.id] ?: answers[t.number] ?: "—"
-                        append("${i + 1}. ${t.subjectText()}: $a\n")
-                    }
-                }
+                app.log.step(1, rawJson.hashCode(), prompt, reply.text, reply.ms)
                 val payloads = org.json.JSONArray()
                 tasks.forEach { t ->
-                    val rawAnswer = answers[t.id] ?: answers[t.number] ?: return@forEach
-                    val ua = CdzParser.userAnswer(t, rawAnswer)
+                    val a = answers[t.id] ?: answers[t.number] ?: return@forEach
                     payloads.put(
-                        org.json.JSONObject()
+                        JSONObject()
                             .put("id", t.id)
                             .put("type", t.answerType)
-                            .put("userAnswer", ua)
+                            .put("userAnswer", CdzParser.userAnswer(t, a))
                     )
                 }
                 answerPayloads = payloads
+                val text = buildString {
+                    append("Ответов: ${payloads.length()}/${tasks.size}\n\n")
+                    tasks.forEachIndexed { i, t ->
+                        append("${i + 1}. ${t.subjectText()}: ${answers[t.id] ?: answers[t.number] ?: "—"}\n")
+                    }
+                }
                 ui.post {
                     submitBtn.isEnabled = payloads.length() > 0
-                    showAnswers(text, reply.text)
+                    if (auto && payloads.length() > 0) {
+                        info.text = "Ответы готовы, отправляю…"
+                        submitAnswers()
+                    } else {
+                        autoBtn.isEnabled = true
+                        solveBtn.isEnabled = true
+                        showAnswers(text, reply.text)
+                    }
                 }
             } catch (e: Exception) {
                 (application as App).log.meta("WEBVIEW_SOLVE_ERR", e.message ?: "?")
                 ui.post {
                     info.text = "Ошибка ИИ: ${e.message?.take(120)}"
+                    autoBtn.isEnabled = true
                     solveBtn.isEnabled = true
                 }
             }
@@ -220,40 +243,39 @@ class CdzWebViewActivity : Activity() {
 
     private fun submitAnswers() {
         if (answerPayloads.length() == 0) return
-        val app = application as App
-        val cid = ExamApi(app.cfg, app.log).challengeId(challengeUrl.ifBlank { web.url.orEmpty() })
-        val aid = attemptId
-        if (cid.isBlank() || aid.isBlank()) {
-            toast("Не найдены challenge/attempt id — открой задание заново")
+        if (challengeId.isBlank() || attemptId.isBlank()) {
+            toast("Нет challenge/attempt id — перезапусти тест")
             return
         }
         submitBtn.isEnabled = false
         info.text = "Отправляю ${answerPayloads.length()} ответов…"
-        app.log.meta("WEBVIEW_SUBMIT", "challenge=$cid attempt=$aid answers=${answerPayloads.length()}")
+        (application as App).log.meta("WEBVIEW_SUBMIT", "cid=$challengeId aid=$attemptId n=${answerPayloads.length()}")
         val js = """
 (function(){
   window.__cdzSubmitResult = '';
   (async function(){
     try {
       var payloads = $answerPayloads;
-      var cid = ${org.json.JSONObject.quote(cid)};
-      var aid = ${org.json.JSONObject.quote(aid)};
+      var cid = ${JSONObject.quote(challengeId)};
+      var aid = ${JSONObject.quote(attemptId)};
       var base = '/webtests/exam/rest/secure';
+      var ok = 0;
       for (var i=0; i<payloads.length; i++) {
         var p = payloads[i];
         var ans = {'@answer_type': p.type};
         for (var k in p.userAnswer) ans[k] = p.userAnswer[k];
-        var body = {challenge_task_id: p.id, challenge_attempt_id: aid, answer: ans};
         var fd = new FormData();
-        fd.append('request', new Blob([JSON.stringify(body)], {type:'application/json'}));
-        var r = await fetch(base + '/challenge/task/answer', {method:'POST', body:fd, credentials:'include'});
-        if (!r.ok) { window.__cdzSubmitResult = 'Ошибка '+r.status+': '+(await r.text()).slice(0,200); return; }
+        fd.append('request', new Blob([JSON.stringify({challenge_task_id:p.id, challenge_attempt_id:aid, answer:ans})], {type:'application/json'}));
+        var r = await fetch(base+'/challenge/task/answer', {method:'POST', body:fd, credentials:'include'});
+        if (!r.ok) { window.__cdzSubmitResult='Ошибка '+r.status+' на ответе '+(i+1)+': '+(await r.text()).slice(0,160); return; }
+        ok++;
       }
-      var r2 = await fetch(base + '/challenge/'+cid+'/complete_attempt', {
+      var r2 = await fetch(base+'/challenge/'+cid+'/complete_attempt', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({challenge_id:cid}), credentials:'include'
       });
-      window.__cdzSubmitResult = r2.ok ? 'ok' : ('Ошибка завершения '+r2.status);
+      var rr = await r2.text();
+      window.__cdzSubmitResult = r2.ok ? ('ok:'+ok) : ('complete HTTP '+r2.status+': '+rr.slice(0,160));
     } catch(e) { window.__cdzSubmitResult = 'Ошибка: '+e; }
   })();
 })();
@@ -269,15 +291,14 @@ class CdzWebViewActivity : Activity() {
                 if (v.isNotBlank()) {
                     (application as App).log.meta("WEBVIEW_SUBMIT_RESULT", v)
                     submitBtn.isEnabled = true
-                    info.text = if (v == "ok") "Ответы отправлены ✅" else v
+                    autoBtn.isEnabled = true
+                    info.text = "Отправлено: $v"
                     AlertDialog.Builder(this@CdzWebViewActivity)
-                        .setTitle(if (v == "ok") "Готово" else "Результат отправки")
-                        .setMessage(if (v == "ok") "Ответы отправлены и попытка завершена." else v)
+                        .setTitle(if (v.startsWith("ok")) "Готово ✅" else "Результат")
+                        .setMessage("Ответов отправлено: $v")
                         .setPositiveButton("OK", null)
                         .show()
-                } else {
-                    ui.postDelayed(this, 1000)
-                }
+                } else ui.postDelayed(this, 1000)
             }
         }
     }
@@ -285,8 +306,6 @@ class CdzWebViewActivity : Activity() {
     private fun CdzTask.subjectText(): String = text.take(70)
 
     private fun showAnswers(text: String, rawReply: String) {
-        solveBtn.isEnabled = true
-        info.text = "Готово! Ответы ниже."
         AlertDialog.Builder(this)
             .setTitle("Ответы для теста")
             .setMessage(text)
@@ -296,11 +315,8 @@ class CdzWebViewActivity : Activity() {
                 toast("Ответы скопированы")
             }
             .setNeutralButton("Сырой ответ ИИ") { _, _ ->
-                AlertDialog.Builder(this)
-                    .setTitle("Ответ модели")
-                    .setMessage(rawReply.take(4000))
-                    .setPositiveButton("OK", null)
-                    .show()
+                AlertDialog.Builder(this).setTitle("Ответ модели")
+                    .setMessage(rawReply.take(4000)).setPositiveButton("OK", null).show()
             }
             .setNegativeButton("Закрыть", null)
             .show()
@@ -313,43 +329,65 @@ class CdzWebViewActivity : Activity() {
 (function(){
   if (window.__cdzHooked) return;
   window.__cdzHooked = true;
-  function tryCap(t, u){
-    if (!t) return;
-    window.__cdzCap = t;
-    if (u) window.__cdzChallengeUrl = u;
-    try {
-      var o = JSON.parse(t);
-      var a = o.challenge_attempt_id || o.attempt_id ||
-        (o.response && (o.response.challenge_attempt_id || o.response.attempt_id));
-      if (a) window.__cdzAttempt = String(a);
-      if (!a && u && u.indexOf('start-attempt') !== -1 && o.id) window.__cdzAttempt = String(o.id);
-    } catch(e) {}
+  function tryCap(t,u){
+    if(!t) return;
+    window.__cdzCap=t;
+    if(u) window.__cdzChallengeUrl=u;
+    try{
+      var o=JSON.parse(t);
+      var a=o.challenge_attempt_id||o.attempt_id||(o.response&&(o.response.challenge_attempt_id||o.response.attempt_id));
+      if(a) window.__cdzAttempt=String(a);
+      var cid=o.challenge_id||(o.response&&o.response.challenge_id);
+      if(cid) window.__cdzChallengeId=String(cid);
+      if(u){var m=u.match(/challenge\/(\d+)/);if(m)window.__cdzChallengeId=m[1];}
+    }catch(e){}
   }
-  var of = window.fetch;
-  if (of) {
-    window.fetch = function(input, init){
-      var u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-      return of.apply(this, arguments).then(function(r){
-        if (u.indexOf('/challenge/') !== -1 && r.clone) {
-          r.clone().text().then(function(t){ tryCap(t, u); });
-        }
+  var of=window.fetch;
+  if(of){
+    window.fetch=function(input,init){
+      var u=typeof input==='string'?input:(input&&input.url?input.url:'');
+      return of.apply(this,arguments).then(function(r){
+        if(u.indexOf('/challenge/')!==-1&&r.clone) r.clone().text().then(function(t){tryCap(t,u);});
         return r;
       });
     };
   }
-  var oo = XMLHttpRequest.prototype.open, os = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.open = function(m, u){
-    this.__cdzUrl = String(u || '');
-    return oo.apply(this, arguments);
-  };
-  XMLHttpRequest.prototype.send = function(){
-    this.addEventListener('loadend', function(){
-      if (String(this.__cdzUrl).indexOf('/challenge/') !== -1) {
-        tryCap(this.responseText, this.__cdzUrl);
-      }
+  var oo=XMLHttpRequest.prototype.open, os=XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open=function(m,u){this.__cdzUrl=String(u||'');return oo.apply(this,arguments);};
+  XMLHttpRequest.prototype.send=function(){
+    this.addEventListener('loadend',function(){
+      if(String(this.__cdzUrl).indexOf('/challenge/')!==-1) tryCap(this.responseText,this.__cdzUrl);
     });
-    return os.apply(this, arguments);
+    return os.apply(this,arguments);
   };
+})();
+""".trimIndent()
+
+        private val BOOTSTRAP = """
+(function(){
+  if(window.__cdzBooted) return;
+  window.__cdzBooted=true;
+  setTimeout(async function(){
+    try{
+      var u=location.href;
+      var m=u.match(/challenge\/(\d+)/)||u.match(/challenge[_-]?id[=:](\d+)/i)||u.match(/[?&]id=(\d+)/);
+      if(!m) return;
+      var cid=m[1];
+      window.__cdzChallengeId=cid;
+      var base='/webtests/exam/rest/secure';
+      var sr=await fetch(base+'/challenge/'+cid+'/start-attempt',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({challenge_id:cid}),credentials:'include'});
+      var sj=await sr.json();
+      var aid=sj.challenge_attempt_id||sj.attempt_id||sj.id||
+        (sj.response&&(sj.response.challenge_attempt_id||sj.response.attempt_id));
+      if(!aid) return;
+      window.__cdzAttempt=String(aid);
+      var ar=await fetch(base+'/challenge/'+cid+'/assignments/my?attemptId='+aid,{credentials:'include'});
+      var at=await ar.text();
+      if(at&&at.length>20) window.__cdzCap=at;
+    }catch(e){window.__cdzBootErr=String(e);}
+  },2500);
 })();
 """.trimIndent()
     }
