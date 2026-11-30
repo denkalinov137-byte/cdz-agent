@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v1.0-api -y >/dev/null 2>&1 || true
-          gh release create v1.0-api app/build/outputs/apk/debug/*.apk \
-            --title "CDZ Agent v1.0-api" \
+          gh release delete v1.1-simple -y >/dev/null 2>&1 || true
+          gh release create v1.1-simple app/build/outputs/apk/debug/*.apk \
+            --title "ЦДЗ решатор v1.1-simple" \
             --notes "Первая версия с реальным API МЭШ/плеера ЦДЗ и полными JSONL-логами"
