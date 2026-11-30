@@ -2,6 +2,8 @@
 package ru.bench.cdz
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import org.json.JSONObject
 
@@ -34,6 +36,32 @@ class SolverEngine(
         running = false
         status = "остановлено"
         log.meta("SOLVE_STOP", "по команде")
+    }
+
+    /** Бета-кнопка: показать сырой JSON заданий и готовый промпт. */
+    fun fetchDebug(hw: HwItem, cb: (String, String) -> Unit) {
+        Thread {
+            try {
+                val mesh = MeshApi(cfg, log)
+                val exam = ExamApi(cfg, log)
+                if (cfg.meshStudentId.isBlank()) mesh.fetchProfile()
+                val launch = if (hw.materialUuid.isNotBlank())
+                    mesh.launch(hw.materialUuid, hw.entryId)
+                else hw.url.ifBlank { null }
+                val cid = cfg.challengeId.ifBlank { exam.challengeId(launch.orEmpty()) }
+                if (cid.isBlank()) throw RuntimeException("не найден challenge id (launch=${launch.orEmpty()})")
+                val attempt = exam.startAttempt(cid)
+                val raw = exam.assignments(cid, attempt)
+                val tasks = CdzParser.parse(raw)
+                val prompt = CdzParser.prompt(tasks)
+                log.meta("DEBUG_TASKS", "challenge=$cid задач=${tasks.size}", raw.take(10000))
+                log.meta("DEBUG_PROMPT", "промпт для нейросети", prompt.take(8000))
+                Handler(Looper.getMainLooper()).post { cb(raw, prompt) }
+            } catch (e: Exception) {
+                log.meta("DEBUG_ERR", e.message ?: "?", e.stackTraceToString().take(2000))
+                Handler(Looper.getMainLooper()).post { cb("ОШИБКА: ${e.message}", "") }
+            }
+        }.start()
     }
 
     private fun loop(hw: HwItem) {
