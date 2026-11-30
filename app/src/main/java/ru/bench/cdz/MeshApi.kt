@@ -89,10 +89,14 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
             val pid = firstOf(child, "id", "profile_id", "student_id")
             val sid = firstOf(child, "id", "student_id", "personId", "person_id")
             val guid = firstOf(child, "contingent_guid", "contingentGuid", "guid")
+            val cuid = firstOf(child, "class_unit_id", "classUnitId")
+            val cuuid = firstOf(child, "class_uid", "classUid")
             if (cfg.meshProfileId.isBlank() && pid.isNotBlank()) cfg.meshProfileId = pid
             if (cfg.meshStudentId.isBlank() && sid.isNotBlank()) cfg.meshStudentId = sid
             if (cfg.contingentGuid.isBlank() && guid.isNotBlank()) cfg.contingentGuid = guid
-            log.meta("PROFILE", "profileId=${cfg.meshProfileId} studentId=${cfg.meshStudentId} guid=${cfg.contingentGuid}")
+            if (cfg.classUnitId.isBlank() && cuid.isNotBlank()) cfg.classUnitId = cuid
+            if (cfg.classUid.isBlank() && cuuid.isNotBlank()) cfg.classUid = cuuid
+            log.meta("PROFILE", "profileId=${cfg.meshProfileId} studentId=${cfg.meshStudentId} guid=${cfg.contingentGuid} classUnit=$cuid classUid=$cuuid")
         } catch (e: Exception) {
             log.meta("PROFILE_PARSE_ERR", e.message ?: "?", r.body.take(1000))
         }
