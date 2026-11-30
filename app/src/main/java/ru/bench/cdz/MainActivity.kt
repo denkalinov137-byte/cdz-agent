@@ -38,7 +38,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 24)
@@ -128,7 +131,7 @@ class MainActivity : Activity() {
 
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(16, 12, 16, 16)
+            setPadding(16, 12, 16, 28)
             setBackgroundColor(Color.WHITE)
         }
         solveBtn = Button(this).apply {
@@ -153,7 +156,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
             setOnClickListener { startActivity(Intent(this@MainActivity, LogActivity::class.java)) }
         })
-        outer.addView(bottom, LinearLayout.LayoutParams(-1, 130))
+        outer.addView(bottom, LinearLayout.LayoutParams(-1, -2))
         setContentView(outer)
 
         refresh()
@@ -264,11 +267,11 @@ class MainActivity : Activity() {
             try {
                 if (cfg.meshStudentId.isBlank()) MeshApi(cfg, log).fetchProfile()
                 val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                val cal = Calendar.getInstance()
-                val to = Date()
-                cal.add(Calendar.DAY_OF_YEAR, -14)
-                val from = cal.time
-                val loaded = MeshApi(cfg, log).getHomeworks(fmt.format(from), fmt.format(to))
+                val fromCal = Calendar.getInstance()
+                val fromDate = fromCal.time
+                val toCal = Calendar.getInstance()
+                toCal.add(Calendar.DAY_OF_YEAR, 14)
+                val loaded = MeshApi(cfg, log).getHomeworks(fmt.format(fromDate), fmt.format(toCal.time))
                 ui.post {
                     items = loaded
                     selectedId = ""
