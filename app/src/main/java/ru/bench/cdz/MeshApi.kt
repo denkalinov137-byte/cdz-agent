@@ -169,12 +169,11 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
         try {
             if (text.trimStart().startsWith("[")) {
                 val arr = JSONArray(text)
-                // Настоящее ЦДЗ — только режим "execute" (как в официальном клиенте).
-                // "learn" и "homework_creation" — обычные материалы, не тесты.
+                // ЦДЗ = любой материал с uuid. Режим execute предпочитаем,
+                // но homework_creation тоже может быть тестом в расписании.
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val mode = o.optString("selected_mode")
-                    if (!mode.equals("execute", true)) continue
                     val uuids = o.optJSONArray("uuids")
                     if (uuids != null && uuids.length() > 0) {
                         val u = uuids.optString(0)
@@ -185,11 +184,8 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
                 }
             } else {
                 val o = JSONObject(text)
-                val mode = o.optString("selected_mode")
-                if (mode.equals("execute", true) || mode.isBlank()) {
-                    val u = firstOf(o, "uuid", "material_id", "materialId")
-                    if (u.isNotBlank()) return u to ""
-                }
+                val u = firstOf(o, "uuid", "material_id", "materialId")
+                if (u.isNotBlank()) return u to ""
             }
         } catch (e: Exception) {
             log.meta("MATERIAL_PARSE_ERR", e.message ?: "?", text.take(500))
