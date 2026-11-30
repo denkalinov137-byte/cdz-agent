@@ -90,6 +90,34 @@ class DeanonActivity : Activity() {
             val list = MeshExtras(app.cfg, app.log).visits()
             showText("Посещения класса", if (list.isEmpty()) "Нет данных" else list.joinToString("\n"))
         }
+        button("👨‍👩‍👧 Моя семья: все дети и ФИО") {
+            val list = FullDeanon(app.cfg, app.log).family()
+            showText("Семья", if (list.isEmpty()) "Нет данных" else list.joinToString("\n"))
+        }
+        button("🏫 Школа и классный руководитель") {
+            showText("Школа", FullDeanon(app.cfg, app.log).schoolInfo())
+        }
+        button("👩‍🏫 Учителя по предметам") {
+            val list = FullDeanon(app.cfg, app.log).teachers()
+            showText("Учителя", if (list.isEmpty()) "Нет данных" else list.joinToString("\n"))
+        }
+        button("🎁 ВСЕ звёзды класса с ФИО и балансом") {
+            val list = FullDeanon(app.cfg, app.log).fullStarsRating()
+            showText("Звёзды класса", if (list.isEmpty()) "Нет данных" else list.joinToString("\n"))
+        }
+        button("📜 Достижения одноклассника (первый)") {
+            val mate = MeshExtras(app.cfg, app.log).classmates().firstOrNull()
+            showText("Достижения: ${mate?.second ?: "—"}",
+                mate?.let { FullDeanon(app.cfg, app.log).portfolio(it.first) } ?: "Нет одноклассников")
+        }
+        button("📞 Контакты одноклассника (первый)") {
+            val mate = MeshExtras(app.cfg, app.log).classmates().firstOrNull()
+            showText("Контакты: ${mate?.second ?: "—"}",
+                mate?.let { FullDeanon(app.cfg, app.log).contacts(it.first) } ?: "Нет одноклассников")
+        }
+        button("🔑 Роль и subsystem профиля") {
+            showText("Роль", FullDeanon(app.cfg, app.log).profileInfo())
+        }
 
         scroll.addView(root)
         setContentView(scroll)
