@@ -3,10 +3,12 @@ package ru.bench.cdz
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.view.Gravity
 import android.widget.*
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -20,15 +22,14 @@ class MainActivity : Activity() {
     private val log get() = app.log
 
     private lateinit var status: TextView
-    private lateinit var hwList: ListView
-    private lateinit var solveBtn: Button
     private lateinit var token: EditText
-    private lateinit var profileId: EditText
-    private lateinit var studentId: EditText
-    private lateinit var guid: EditText
-    private lateinit var challenge: EditText
+    private lateinit var brainInfo: TextView
+    private lateinit var hwContainer: LinearLayout
+    private lateinit var solveBtn: Button
+    private lateinit var advanced: LinearLayout
 
     private var items: List<HwItem> = emptyList()
+    private var selected = -1
     private val ui = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,134 +37,185 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 48, 36, 24)
+            setPadding(32, 40, 32, 40)
         }
 
-        status = TextView(this).apply { textSize = 13f; setPadding(0, 0, 0, 12) }
-        root.addView(status)
-
-        root.addView(label("Токен МЭШ (JWT)"))
-        token = field(cfg.mesToken, InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        root.addView(token)
-
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        profileId = field(cfg.meshProfileId, InputType.TYPE_CLASS_NUMBER)
-        profileId.hint = "Profile-Id"
-        studentId = field(cfg.meshStudentId, InputType.TYPE_CLASS_NUMBER)
-        studentId.hint = "Student-Id"
-        row1.addView(profileId, lp(1f)); row1.addView(studentId, lp(1f))
-        root.addView(row1)
-
-        root.addView(label("Contingent GUID (из профиля)"))
-        guid = field(cfg.contingentGuid)
-        root.addView(guid)
-
-        root.addView(label("Challenge ID (для отладки, можно пусто)"))
-        challenge = field(cfg.challengeId, InputType.TYPE_CLASS_NUMBER)
-        root.addView(challenge)
-
-        root.addView(Button(this).apply {
-            text = "Сохранить и проверить профиль"
-            textSize = 13f
-            setOnClickListener {
-                saveFields()
-                Thread {
-                    try {
-                        MeshApi(cfg, log).fetchProfile()
-                        ui.post { toast("профиль ok: p=${cfg.meshProfileId} s=${cfg.meshStudentId}") }
-                    } catch (e: Exception) {
-                        ui.post { toast("ошибка профиля: ${e.message?.take(140)}") }
-                    }
-                }.start()
-            }
+        root.addView(TextView(this).apply {
+            text = "ЦДЗ — решатор"
+            textSize = 24f
+            setTextColor(Color.rgb(27, 77, 173))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 12)
         })
 
-        root.addView(label("ЦДЗ на 2 недели"))
-        hwList = ListView(this)
-        root.addView(hwList, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        solveBtn = Button(this).apply {
-            text = "Решить выбранное"
-            textSize = 14f
-            isEnabled = false
-            setOnClickListener {
-                val pos = hwList.checkedItemPosition
-                if (pos >= 0 && pos < items.size && !app.engine.running) {
-                    app.engine.start(items[pos])
-                    refresh()
-                } else toast("уже решается или не выбрано")
-            }
+        status = TextView(this).apply {
+            textSize = 15f
+            setBackgroundColor(Color.rgb(235, 240, 255))
+            setPadding(20, 16, 20, 16)
         }
+        root.addView(status)
+
+        // ---------- ШАГ 1 ----------
+        root.addView(step("ШАГ 1. Вставь токен МЭШ"))
+        root.addView(hint("Токен из school.mos.ru. Просто скопируй сюда."))
+        token = EditText(this).apply {
+            setText(cfg.mesToken)
+            hint = "Сюда вставь токен"
+            textSize = 16f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setPadding(16, 12, 16, 12)
+            setBackgroundColor(Color.rgb(245, 245, 245))
+        }
+        root.addView(token)
+
+        root.addView(bigButton("✅ Сохранить токен и проверить") {
+            cfg.mesToken = token.text.toString().trim()
+            status.text = "Проверяю токен…"
+            Thread {
+                try {
+                    MeshApi(cfg, log).fetchProfile()
+                    ui.post {
+                        toast("Отлично! Токен работает ✅")
+                        refresh()
+                    }
+                } catch (e: Exception) {
+                    ui.post { toast("Токен не подошёл: ${e.message?.take(100)}") }
+                }
+            }.start()
+        })
+
+        val advToggle = Button(this).apply {
+            text = "Дополнительно (если что-то не так)"
+            textSize = 13f
+            setBackgroundColor(Color.TRANSPARENT)
+            setTextColor(Color.rgb(100, 100, 100))
+        }
+        root.addView(advToggle)
+
+        advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        advanced.addView(hint("Обычно заполнять не нужно — приложение само всё найдёт."))
+        advanced.addView(field("Profile-Id", cfg.meshProfileId) { cfg.meshProfileId = it })
+        advanced.addView(field("Student-Id", cfg.meshStudentId) { cfg.meshStudentId = it })
+        advanced.addView(field("Contingent GUID", cfg.contingentGuid) { cfg.contingentGuid = it })
+        advanced.addView(field("Challenge ID (for debug)", cfg.challengeId) { cfg.challengeId = it })
+        advToggle.setOnClickListener {
+            advanced.visibility = if (advanced.visibility == android.view.View.GONE) android.view.View.VISIBLE else android.view.View.GONE
+        }
+        root.addView(advanced)
+
+        // ---------- ШАГ 2 ----------
+        root.addView(step("ШАГ 2. Выбери нейросеть"))
+        brainInfo = TextView(this).apply { textSize = 15f; setPadding(0, 4, 0, 8) }
+        root.addView(brainInfo)
+        root.addView(bigButton("🤖 Выбрать роутер / нейросеть") {
+            startActivity(Intent(this@MainActivity, ModelActivity::class.java))
+        })
+
+        // ---------- ШАГ 3 ----------
+        root.addView(step("ШАГ 3. Нажми «Обновить», потом выбери тест"))
+        root.addView(bigButton("🔄 Обновить задания") { load() })
+
+        hwContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(hwContainer)
+
+        solveBtn = bigButton("🚀 РЕШИТЬ ВЫБРАННОЕ") {
+            if (selected in items.indices && !app.engine.running) {
+                app.engine.start(items[selected])
+                refresh()
+            } else toast("Сначала выбери задание")
+        }
+        solveBtn.setTextColor(Color.WHITE)
         root.addView(solveBtn)
 
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        bar.addView(Button(this).apply {
-            text = "Обновить"; textSize = 12f
-            setOnClickListener { load() }
-        }, lp(1f))
-        bar.addView(Button(this).apply {
-            text = "Логи"; textSize = 12f
-            setOnClickListener { startActivity(Intent(this@MainActivity, LogActivity::class.java)) }
-        }, lp(1f))
-        bar.addView(Button(this).apply {
-            text = "ИИ"; textSize = 12f
-            setOnClickListener { startActivity(Intent(this@MainActivity, ModelActivity::class.java)) }
-        }, lp(1f))
-        root.addView(bar)
+        // ---------- ШАГ 4 ----------
+        root.addView(step("ШАГ 4. Посмотри, что получилось"))
+        root.addView(bigButton("📄 Логи (всё по шагам)") {
+            startActivity(Intent(this@MainActivity, LogActivity::class.java))
+        })
 
         setContentView(ScrollView(this).apply { addView(root) })
+        refresh()
+        renderItems()
         load()
     }
 
-    private fun label(text: String) = TextView(this).apply {
-        this.text = text; textSize = 12f; setPadding(0, 12, 0, 4)
+    private fun step(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 18f
+        setTextColor(Color.rgb(27, 77, 173))
+        setPadding(0, 20, 0, 6)
     }
 
-    private fun field(text: String, inputType: Int = InputType.TYPE_CLASS_TEXT): EditText =
-        EditText(this).apply {
-            setText(text); textSize = 13f; this.inputType = inputType
+    private fun hint(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(Color.rgb(110, 110, 110))
+        setPadding(0, 2, 0, 8)
+    }
+
+    private fun bigButton(text: String, click: () -> Unit) = Button(this).apply {
+        this.text = text
+        textSize = 16f
+        isAllCaps = false
+        setPadding(16, 18, 16, 18)
+        setOnClickListener { click() }
+    }
+
+    private fun field(label: String, value: String, onSave: (String) -> Unit): LinearLayout {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(hint(label))
+        val e = EditText(this).apply {
+            setText(value); textSize = 14f
         }
+        e.setOnFocusChangeListener { _, has -> if (!has) onSave(e.text.toString().trim()) }
+        wrap.addView(e)
+        return wrap
+    }
 
-    private fun lp(weight: Float) =
-        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight)
-
-    private fun saveFields() {
-        cfg.mesToken = token.text.toString().trim()
-        cfg.meshProfileId = profileId.text.toString().trim()
-        cfg.meshStudentId = studentId.text.toString().trim()
-        cfg.contingentGuid = guid.text.toString().trim()
-        cfg.challengeId = challenge.text.toString().trim()
+    private fun renderItems() {
+        hwContainer.removeAllViews()
+        if (items.isEmpty()) {
+            hwContainer.addView(hint("Заданий пока нет. Нажми «Обновить задания»."))
+            return
+        }
+        items.forEachIndexed { i, hw ->
+            val b = bigButton("${i + 1}. ${hw.subject}: ${hw.title}${if (hw.hasDigitalTest) "  [ЦДЗ]" else ""}") {
+                selected = i
+                renderItems()
+                refresh()
+                toast("Выбрано: ${hw.title}")
+            }
+            val active = i == selected
+            b.setBackgroundColor(if (active) Color.rgb(27, 77, 173) else Color.rgb(232, 234, 246))
+            b.setTextColor(if (active) Color.WHITE else Color.rgb(30, 30, 30))
+            b.textSize = 14f
+            hwContainer.addView(b)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        ui.post(tick)
-    }
-
-    override fun onPause() {
-        ui.removeCallbacks(tick)
-        super.onPause()
-    }
-
-    private val tick = object : Runnable {
-        override fun run() { refresh(); ui.postDelayed(this, 1500) }
+        refresh()
     }
 
     private fun refresh() {
+        val preset = Presets.list[Presets.indexFor(cfg)]
         status.text = buildString {
-            append("решатель: ").append(if (app.engine.running) app.engine.status else "готов").append('\n')
-            append("токен: ").append(if (cfg.mesToken.isNotBlank()) "есть" else "нет")
-            append("  профиль: ").append(cfg.meshProfileId.ifBlank { "?" })
-            append("  ученик: ").append(cfg.meshStudentId.ifBlank { "?" }).append('\n')
-            append("лог: ").append(log.file.name)
+            append(if (cfg.mesToken.isNotBlank()) "✅ МЭШ подключён" else "⬜ Вставь токен МЭШ")
+            append('\n')
+            append("Нейросеть: ").append(preset.name).append("\n")
+            append("Модель: ").append(cfg.model).append('\n')
+            append(if (app.engine.running) "Решаю: ${app.engine.status}" else "Готов к работе")
+            append('\n')
+            append("Лог: ").append(log.file.name)
         }
-        solveBtn.isEnabled = !app.engine.running && hwList.checkedItemPosition >= 0
+        brainInfo.text = "Сейчас: ${preset.name} → ${cfg.model}"
+        solveBtn.isEnabled = selected in items.indices && !app.engine.running
     }
 
     private fun load() {
-        saveFields()
-        if (cfg.mesToken.isBlank()) { toast("введи токен МЭШ"); return }
-        status.text = "загружаю ДЗ…"
+        if (cfg.mesToken.isBlank()) { toast("Сначала вставь токен (ШАГ 1)"); return }
+        status.text = "Загружаю задания…"
         Thread {
             try {
                 if (cfg.meshStudentId.isBlank()) MeshApi(cfg, log).fetchProfile()
@@ -175,22 +227,13 @@ class MainActivity : Activity() {
                 val loaded = MeshApi(cfg, log).getHomeworks(fmt.format(from), fmt.format(to))
                 ui.post {
                     items = loaded
-                    hwList.adapter = ArrayAdapter(
-                        this@MainActivity,
-                        android.R.layout.simple_list_item_single_choice,
-                        loaded.map {
-                            "${it.subject} — ${it.title}" +
-                                if (it.hasDigitalTest) " [ЦДЗ]" else ""
-                        }
-                    )
-                    hwList.choiceMode = ListView.CHOICE_MODE_SINGLE
+                    selected = -1
+                    renderItems()
                     refresh()
+                    toast(if (loaded.isEmpty()) "Заданий нет — попробуй ещё раз позже" else "Нашёл заданий: ${loaded.size}")
                 }
             } catch (e: Exception) {
-                ui.post {
-                    status.text = "ошибка: ${e.message?.take(200)}"
-                    toast("ошибка API: ${e.message?.take(140)}")
-                }
+                ui.post { toast("Ошибка: ${e.message?.take(140)}"); refresh() }
             }
         }.start()
     }
