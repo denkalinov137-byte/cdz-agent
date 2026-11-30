@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v2.0-material-url -y >/dev/null 2>&1 || true
-          gh release create v2.0-material-url app/build/outputs/apk/debug/*.apk \
-            --title "ЦДЗ решатор v2.0-material-url" \
+          gh release delete v2.1-web-solve -y >/dev/null 2>&1 || true
+          gh release create v2.1-web-solve app/build/outputs/apk/debug/*.apk \
+            --title "ЦДЗ решатор v2.1-web-solve" \
             --notes "Первая версия с реальным API МЭШ/плеера ЦДЗ и полными JSONL-логами"
