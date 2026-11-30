@@ -89,7 +89,7 @@ class DebugActivity : Activity() {
 
     private fun copy(label: String, text: String) {
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-        cm.primaryClip = ClipData.newPlainText(label, text)
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
