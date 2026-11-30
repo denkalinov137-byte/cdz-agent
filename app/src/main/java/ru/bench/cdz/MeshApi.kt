@@ -223,13 +223,7 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
                 val r = Http.call("GET", "$endpoint?$q", null, h, log, "MESH_LAUNCH", followRedirects = false)
                 lastCode = r.code
                 lastBody = r.body
-                val candidates = listOfNotNull(
-                    r.location(),
-                    if (r.body.trimStart().startsWith("{")) {
-                        val o = JSONObject(r.body)
-                        firstOf(o, "url", "link", "launch_url")
-                    } else r.body.trim().takeIf { it.startsWith("http") }
-                )
+                val candidates = listOfNotNull(r.location()) + findUrls(r.body)
                 val resolved = candidates.mapNotNull { normalizeLaunch(it) }.firstOrNull()
                 if (!resolved.isNullOrBlank()) {
                     log.meta("LAUNCH", "material=$materialUuid entry=$entryId pid=$pid q=$q OK")
@@ -243,7 +237,7 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
             URLEncoder.encode(activity, "UTF-8")
         val h = headers(mapOf("x-mes-role" to "student", "Auth-Token" to token))
         val lr = Http.call("GET", launcherUrl, null, h, log, "MESH_LAUNCHER", followRedirects = false)
-        val alt = listOfNotNull(lr.location(), lr.body.trim().takeIf { it.startsWith("http") })
+        val alt = (listOfNotNull(lr.location()) + findUrls(lr.body))
             .mapNotNull { normalizeLaunch(it) }.firstOrNull()
         if (!alt.isNullOrBlank()) {
             log.meta("LAUNCH", "через launcher: $alt")
@@ -255,6 +249,11 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
             lastBody.take(1000)
         )
         return null
+    }
+
+    private fun findUrls(text: String): List<String> {
+        val re = Regex("""https?://[^\s"'<>\\]+""")
+        return re.findAll(text).map { it.value.trimEnd(',', ')', ']', '}') }.toList()
     }
 
     private fun normalizeLaunch(c: String): String? {
