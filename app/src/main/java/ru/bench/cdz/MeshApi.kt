@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
 data class HttpResult(
@@ -251,6 +252,13 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
         return null
     }
 
+    private fun unwrapActivityUrl(link: String): String {
+        val i = link.indexOf("activity_url=")
+        if (i < 0) return ""
+        val raw = link.substring(i + "activity_url=".length).substringBefore("&")
+        return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+    }
+
     /** Настоящие ссылки на материалы ЦДЗ из /api/family/materials/v1/additional_materials. */
     fun materialUrls(uuids: List<String>, entryId: String): List<String> {
         if (uuids.isEmpty()) return emptyList()
@@ -293,7 +301,11 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
                         for (u in 0 until urls.length()) {
                             val uo = urls.optJSONObject(u) ?: continue
                             val link = firstOf(uo, "url", "link", "href")
-                            if (link.isNotBlank()) out.add(link)
+                            if (link.isNotBlank()) {
+                                val inner = unwrapActivityUrl(link)
+                                if (inner.isNotBlank() && inner != link) out.add(inner)
+                                out.add(link)
+                            }
                         }
                     }
                 }
