@@ -11,8 +11,8 @@ android {
         applicationId = "ru.bench.cdz"
         minSdk = 30
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.0-material-url"
+        versionCode = 13
+        versionName = "2.1-web-solve"
     }
 
     compileOptions {
