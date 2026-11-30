@@ -2,6 +2,8 @@
 package ru.bench.cdz
 
 import android.content.Context
+import android.util.Base64
+import org.json.JSONObject
 
 class Config(ctx: Context) {
     private val p = ctx.getSharedPreferences("cdz", Context.MODE_PRIVATE)
@@ -82,4 +84,17 @@ class Config(ctx: Context) {
     fun rolePair(): String = mesRoleId.ifBlank { "2:1" }
 
     fun bearer(): String = mesToken.trim().removePrefix("Bearer ").trim()
+
+    /** sub из JWT МЭШ — часто используется как Profile-Id при запуске задания. */
+    fun jwtSub(): String {
+        val t = bearer()
+        val parts = t.split('.')
+        if (parts.size < 2) return ""
+        return try {
+            val bytes = Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            JSONObject(String(bytes, Charsets.UTF_8)).optString("sub")
+        } catch (_: Exception) {
+            ""
+        }
+    }
 }
