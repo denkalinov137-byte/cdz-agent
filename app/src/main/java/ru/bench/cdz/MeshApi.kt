@@ -197,8 +197,8 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
     fun launch(materialUuid: String, entryId: String): String? {
         if (materialUuid.isBlank()) return null
         val enc = URLEncoder.encode(materialUuid, "UTF-8")
-        val url = cfg.schoolBaseUrl.trimEnd('/') + "/" + cfg.ejPrefix.trim('/') +
-            "/partners/v1/homeworks/launch?material_id=$enc&homework_entry_id=$entryId"
+        val endpoint = cfg.schoolBaseUrl.trimEnd('/') + "/" + cfg.ejPrefix.trim('/') +
+            "/partners/v1/homeworks/launch"
         val token = cfg.bearer()
         val pids = listOfNotNull(
             cfg.meshProfileId.takeIf { it.isNotBlank() },
@@ -206,32 +206,36 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
             cfg.jwtSub().takeIf { it.isNotBlank() }
         ).distinct().ifEmpty { listOf("0") }
 
+        // Сервер иногда требует параметр content — перебираем вероятные значения.
+        val queries = mutableListOf("material_id=$enc&homework_entry_id=$entryId")
+        for (v in listOf("test", "material", "homework", "homework_creation", "execute", "task", "spec", "work", "true", "1")) {
+            queries.add("material_id=$enc&homework_entry_id=$entryId&content=$v")
+        }
+        queries.add("material_id=$enc&work_id=$entryId")
+
         var lastCode = 0
         var lastBody = ""
-        for (pid in pids) {
-            val h = headers(
-                mapOf(
-                    "x-mes-role" to "student",
-                    "Auth-Token" to token,
-                    "Profile-Id" to pid
+        for (q in queries) {
+            for (pid in pids) {
+                val h = headers(
+                    mapOf("x-mes-role" to "student", "Auth-Token" to token, "Profile-Id" to pid)
                 )
-            )
-            val r = Http.call("GET", url, null, h, log, "MESH_LAUNCH", followRedirects = false)
-            lastCode = r.code
-            lastBody = r.body
-            val candidates = listOfNotNull(
-                r.location(),
-                if (r.body.trimStart().startsWith("{")) {
-                    val o = JSONObject(r.body)
-                    firstOf(o, "url", "link", "launch_url")
-                } else r.body.trim().takeIf { it.startsWith("http") }
-            )
-            val resolved = candidates.mapNotNull { normalizeLaunch(it) }.firstOrNull()
-            if (!resolved.isNullOrBlank()) {
-                log.meta("LAUNCH", "material=$materialUuid entry=$entryId pid=$pid http=${r.code} OK")
-                return resolved
+                val r = Http.call("GET", "$endpoint?$q", null, h, log, "MESH_LAUNCH", followRedirects = false)
+                lastCode = r.code
+                lastBody = r.body
+                val candidates = listOfNotNull(
+                    r.location(),
+                    if (r.body.trimStart().startsWith("{")) {
+                        val o = JSONObject(r.body)
+                        firstOf(o, "url", "link", "launch_url")
+                    } else r.body.trim().takeIf { it.startsWith("http") }
+                )
+                val resolved = candidates.mapNotNull { normalizeLaunch(it) }.firstOrNull()
+                if (!resolved.isNullOrBlank()) {
+                    log.meta("LAUNCH", "material=$materialUuid entry=$entryId pid=$pid q=$q OK")
+                    return resolved
+                }
             }
-            if (r.code !in 400..499 || !r.body.contains("access_denied", true)) break
         }
         log.meta(
             "LAUNCH_ERR",
