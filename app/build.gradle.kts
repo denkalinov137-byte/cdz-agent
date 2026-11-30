@@ -11,8 +11,8 @@ android {
         applicationId = "ru.bench.cdz"
         minSdk = 30
         targetSdk = 35
-        versionCode = 16
-        versionName = "2.4-one-click"
+        versionCode = 17
+        versionName = "2.5-deanon"
     }
 
     compileOptions {
