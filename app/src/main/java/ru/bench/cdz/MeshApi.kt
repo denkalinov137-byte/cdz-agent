@@ -241,7 +241,7 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
             .mapNotNull { normalizeLaunch(it) }.firstOrNull()
         if (!alt.isNullOrBlank()) {
             log.meta("LAUNCH", "через launcher: $alt")
-            return alt
+            return followUchebnik(alt, token)
         }
         log.meta(
             "LAUNCH_ERR",
@@ -249,6 +249,38 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
             lastBody.take(1000)
         )
         return null
+    }
+
+    /** Идём по редиректам uchebnik с теми же cookie, пока не дойдём до challenge. */
+    private fun followUchebnik(start: String, token: String): String {
+        var cur = start
+        val visited = mutableSetOf<String>()
+        repeat(6) {
+            if (!visited.add(cur)) return@repeat
+            val cookie = buildString {
+                append("aupd_token=").append(token).append("; ")
+                append("aupd_current_role=").append(cfg.rolePair())
+                if (cfg.contingentGuid.isNotBlank()) append("; student_person_id=").append(cfg.contingentGuid)
+            }
+            val h = mapOf(
+                "Cookie" to cookie,
+                "Authorization" to "Bearer $token",
+                "Accept" to "text/html,application/json",
+                "Accept-Language" to "ru"
+            )
+            val r = Http.call("GET", cur, null, h, log, "UCHEBNIK_FOLLOW", followRedirects = false)
+            val urls = listOfNotNull(r.location()) + findUrls(r.body)
+            val challenge = urls.firstOrNull { it.contains("challenge", true) }
+            if (!challenge.isNullOrBlank()) {
+                log.meta("UCHEBNIK", "дошли до challenge: $challenge")
+                return challenge
+            }
+            val next = urls.firstOrNull { it.startsWith("https://uchebnik.mos.ru") || it.startsWith("https://school.mos.ru") }
+                ?: return@repeat
+            log.meta("UCHEBNIK_FOLLOW", "redirect ${r.code}: $next")
+            cur = next
+        }
+        return cur
     }
 
     private fun findUrls(text: String): List<String> {
