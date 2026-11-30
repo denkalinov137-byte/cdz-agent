@@ -1,0 +1,10 @@
+# Codeberg CI (Woodpecker): сборка отладочного APK
+when:
+  event: [push, manual]
+
+steps:
+  build:
+    image: mingc/android-build-box:latest
+    commands:
+      - gradle assembleDebug --no-daemon --stacktrace
+      - ls -lh app/build/outputs/apk/debug/
