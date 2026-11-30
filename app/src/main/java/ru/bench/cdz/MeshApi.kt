@@ -1,0 +1,222 @@
+// language: Kotlin, file: MeshApi.kt, target: Android 11+
+package ru.bench.cdz
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+data class HttpResult(
+    val code: Int,
+    val body: String,
+    val headers: Map<String, List<String>>,
+    val ms: Long
+) {
+    fun location(): String? = headers.entries.firstOrNull { it.key.equals("Location", true) }
+        ?.value?.firstOrNull()
+}
+
+/** Общий HTTP-клиент с полным логированием. */
+internal object Http {
+    fun call(
+        method: String,
+        url: String,
+        body: String?,
+        headers: Map<String, String>,
+        log: LogStore,
+        kind: String,
+        followRedirects: Boolean = true
+    ): HttpResult {
+        val t0 = System.currentTimeMillis()
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod = method
+        conn.connectTimeout = 20_000
+        conn.readTimeout = 60_000
+        conn.instanceFollowRedirects = followRedirects
+        headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+        if (body != null) {
+            conn.doOutput = true
+            conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+        }
+        val code = try {
+            conn.responseCode
+        } catch (e: Exception) {
+            log.http(kind + "_err", method, url, headers, body, -1, e.toString(), System.currentTimeMillis() - t0)
+            throw e
+        }
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val ms = System.currentTimeMillis() - t0
+        log.http(kind, method, url, headers, body, code, raw, ms)
+        return HttpResult(code, raw, conn.headerFields, ms)
+    }
+}
+
+/**
+ * Реальный API дневника МЭШ (заглушки из первой версии заменены).
+ * Документация по путям/заголовкам: mesh_expressive (ametistik1337).
+ */
+class MeshApi(private val cfg: Config, private val log: LogStore) {
+
+    private fun headers(extra: Map<String, String> = emptyMap()): Map<String, String> {
+        val m = mutableMapOf(
+            "Authorization" to "Bearer ${cfg.bearer()}",
+            "x-mes-subsystem" to "familymp",
+            "Profile-Id" to cfg.meshProfileId.ifBlank { "0" },
+            "client-type" to "diary-mobile",
+            "Accept-Language" to "ru",
+            "Accept" to "application/json"
+        )
+        m.putAll(extra)
+        return m
+    }
+
+    /** Профиль: достаём profile id / student id / contingent guid и сохраняем в конфиг. */
+    fun fetchProfile(): String {
+        val url = cfg.mesBaseUrl.trimEnd('/') + "/profile"
+        val r = Http.call("GET", url, null, headers(), log, "MESH_PROFILE")
+        if (r.code !in 200..299) throw RuntimeException("MESH profile HTTP ${r.code}: ${r.body.take(500)}")
+        try {
+            val root = JSONObject(r.body)
+            val profile = root.optJSONObject("profile") ?: root
+            val child = (profile.optJSONArray("children")?.optJSONObject(0)
+                ?: root.optJSONArray("children")?.optJSONObject(0))
+                ?: profile
+
+            val pid = firstOf(child, "id", "profile_id", "student_id")
+            val sid = firstOf(child, "id", "student_id", "personId", "person_id")
+            val guid = firstOf(child, "contingent_guid", "contingentGuid", "guid")
+            if (cfg.meshProfileId.isBlank() && pid.isNotBlank()) cfg.meshProfileId = pid
+            if (cfg.meshStudentId.isBlank() && sid.isNotBlank()) cfg.meshStudentId = sid
+            if (cfg.contingentGuid.isBlank() && guid.isNotBlank()) cfg.contingentGuid = guid
+            log.meta("PROFILE", "profileId=${cfg.meshProfileId} studentId=${cfg.meshStudentId} guid=${cfg.contingentGuid}")
+        } catch (e: Exception) {
+            log.meta("PROFILE_PARSE_ERR", e.message ?: "?", r.body.take(1000))
+        }
+        return r.body
+    }
+
+    private fun firstOf(o: JSONObject, vararg keys: String): String {
+        for (k in keys) {
+            val v = o.opt(k)
+            if (v != null && v != JSONObject.NULL) {
+                val s = v.toString().trim()
+                if (s.isNotBlank() && s != "0") return s
+            }
+        }
+        return ""
+    }
+
+    /** Домашние задания за интервал дат. */
+    fun getHomeworks(from: String, to: String): List<HwItem> {
+        val url = cfg.mesBaseUrl.trimEnd('/') + "/homeworks/short" +
+            "?student_id=" + cfg.meshStudentId.ifBlank { "0" } +
+            "&from=$from&to=$to" +
+            "&sort_column=date&sort_direction=asc"
+        val r = Http.call("GET", url, null, headers(), log, "MESH_HOMEWORKS")
+        if (r.code !in 200..299) throw RuntimeException("MESH homeworks HTTP ${r.code}: ${r.body.take(500)}")
+
+        val arr = when {
+            r.body.trimStart().startsWith("[") -> JSONArray(r.body)
+            else -> {
+                val o = JSONObject(r.body)
+                o.optJSONArray("homeworks")
+                    ?: o.optJSONArray("items")
+                    ?: o.optJSONArray("content")
+                    ?: o.optJSONObject("data")?.optJSONArray("items")
+                    ?: JSONArray()
+            }
+        }
+        val out = mutableListOf<HwItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val raw = o.toString()
+            val mat = o.opt("materials_amount")
+            val (uuid, urlHint) = extractMaterial(mat)
+            val subject = firstOf(o, "subject_name", "subject", "discipline", "title")
+            val title = firstOf(o, "description", "homework", "text", "title", "name")
+            val date = firstOf(o, "date", "due_date", "start_date")
+            val entryId = firstOf(o, "homework_entry_student_id", "entry_id", "id")
+            val id = firstOf(o, "id", "homework_id", "homework_entry_student_id")
+            val status = firstOf(o, "state", "status", "execution_status")
+            out.add(
+                HwItem(
+                    id = id,
+                    title = title.ifBlank { "ЦДЗ" },
+                    subject = subject,
+                    date = date,
+                    status = status,
+                    isDone = status.equals("done", true) || status.equals("completed", true),
+                    materialUuid = uuid,
+                    entryId = entryId,
+                    url = urlHint,
+                    raw = raw
+                )
+            )
+        }
+        log.meta("HOMEWORKS", "загружено ${out.size}, с ЦДЗ ${out.count { it.hasDigitalTest }}")
+        return out
+    }
+
+    private fun extractMaterial(mat: Any?): Pair<String, String> {
+        if (mat == null) return "" to ""
+        val text = mat.toString()
+        try {
+            if (text.trimStart().startsWith("[")) {
+                val arr = JSONArray(text)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val uuids = o.optJSONArray("uuids")
+                    if (uuids != null && uuids.length() > 0) {
+                        val u = uuids.optString(0)
+                        if (u.isNotBlank()) return u to ""
+                    }
+                    val mode = o.optString("selected_mode")
+                    if (mode.equals("execute", true)) {
+                        val direct = firstOf(o, "url", "link", "launch_url")
+                        if (direct.isNotBlank()) return "" to direct
+                    }
+                }
+            } else {
+                val o = JSONObject(text)
+                val u = firstOf(o, "uuid", "material_id", "materialId")
+                if (u.isNotBlank()) return u to ""
+            }
+        } catch (e: Exception) {
+            log.meta("MATERIAL_PARSE_ERR", e.message ?: "?", text.take(500))
+        }
+        return "" to ""
+    }
+
+    /** Получаем ссылку на плеер ЦДЗ через partners/v1/homeworks/launch. */
+    fun launch(materialUuid: String, entryId: String): String? {
+        if (materialUuid.isBlank()) return null
+        val enc = URLEncoder.encode(materialUuid, "UTF-8")
+        val url = cfg.schoolBaseUrl.trimEnd('/') + "/" + cfg.ejPrefix.trim('/') +
+            "/partners/v1/homeworks/launch?material_id=$enc&homework_entry_id=$entryId"
+        val h = headers(mapOf("x-mes-role" to "student"))
+        val r = Http.call("GET", url, null, h, log, "MESH_LAUNCH", followRedirects = false)
+        val candidates = listOfNotNull(
+            r.location(),
+            if (r.body.trimStart().startsWith("{")) {
+                val o = JSONObject(r.body)
+                firstOf(o, "url", "link", "launch_url")
+            } else r.body.trim().takeIf { it.startsWith("http") }
+        )
+        val resolved = candidates.mapNotNull { normalizeLaunch(it) }.firstOrNull()
+        log.meta("LAUNCH", "material=$materialUuid entry=$entryId http=${r.code} resolved=${resolved ?: "нет"}")
+        return resolved
+    }
+
+    private fun normalizeLaunch(c: String): String? {
+        val v = c.trim().removeSurrounding("\"")
+        return when {
+            v.startsWith("http://") || v.startsWith("https://") -> v
+            v.startsWith("//") -> "https:$v"
+            v.startsWith("/") -> cfg.schoolBaseUrl.trimEnd('/') + v
+            else -> null
+        }
+    }
+}
