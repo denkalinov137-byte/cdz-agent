@@ -271,7 +271,7 @@ class CdzWebViewActivity : Activity() {
                     submitBtn.isEnabled = true
                     info.text = if (v == "ok") "Ответы отправлены ✅" else v
                     AlertDialog.Builder(this@CdzWebViewActivity)
-                        .setTitle(if (v == "ok") "Готово" : "Результат отправки")
+                        .setTitle(if (v == "ok") "Готово" else "Результат отправки")
                         .setMessage(if (v == "ok") "Ответы отправлены и попытка завершена." else v)
                         .setPositiveButton("OK", null)
                         .show()
