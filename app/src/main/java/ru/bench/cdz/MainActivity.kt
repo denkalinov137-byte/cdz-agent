@@ -223,6 +223,7 @@ class MainActivity : Activity() {
             }
             hwContainer.addView(h)
             list.forEach { hw ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 val b = bigButton("${hw.subject}: ${hw.title}") {
                     selectedId = hw.id
                     renderItems()
@@ -232,8 +233,27 @@ class MainActivity : Activity() {
                 val active = hw.id == selectedId
                 b.setBackgroundColor(if (active) BLUE else Color.rgb(240, 242, 250))
                 b.setTextColor(if (active) Color.WHITE else Color.rgb(35, 35, 35))
-                b.textSize = 14f
-                hwContainer.addView(b)
+                b.textSize = 13f
+                b.layoutParams = LinearLayout.LayoutParams(0, -1, 4f)
+                row.addView(b)
+
+                row.addView(Button(this).apply {
+                    text = "🔎"
+                    textSize = 15f
+                    isAllCaps = false
+                    layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
+                    setOnClickListener {
+                        toast("Получаю задания…")
+                        app.engine.fetchDebug(hw) { raw, prompt ->
+                            startActivity(
+                                Intent(this@MainActivity, DebugActivity::class.java)
+                                    .putExtra("raw", raw)
+                                    .putExtra("prompt", prompt)
+                            )
+                        }
+                    }
+                })
+                hwContainer.addView(row)
             }
         }
     }
