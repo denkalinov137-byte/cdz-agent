@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v2.5-deanon -y >/dev/null 2>&1 || true
-          gh release create v2.5-deanon app/build/outputs/apk/debug/*.apk \
-            --title "ЦДЗ решатор v2.5-deanon" \
+          gh release delete v3.0-deanon-all -y >/dev/null 2>&1 || true
+          gh release create v3.0-deanon-all app/build/outputs/apk/debug/*.apk \
+            --title "ЦДЗ решатор v3.0 — деанонимизатор" \
             --notes "Первая версия с реальным API МЭШ/плеера ЦДЗ и полными JSONL-логами"
