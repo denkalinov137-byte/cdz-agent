@@ -251,6 +251,60 @@ class MeshApi(private val cfg: Config, private val log: LogStore) {
         return null
     }
 
+    /** Настоящие ссылки на материалы ЦДЗ из /api/family/materials/v1/additional_materials. */
+    fun materialUrls(uuids: List<String>, entryId: String): List<String> {
+        if (uuids.isEmpty()) return emptyList()
+        val arr = JSONArray()
+        uuids.forEach { u ->
+            arr.put(
+                JSONObject()
+                    .put("uuid", u)
+                    .put("selected_mode", "execute")
+                    .put("purpose", "for_lesson")
+                    .put("homework_entry_student_id", entryId)
+            )
+        }
+        val body = JSONObject().put("materials", arr).toString()
+        val url = cfg.schoolBaseUrl.trimEnd('/') + "/api/family/materials/v1/additional_materials"
+        val h = headers(
+            mapOf(
+                "Content-Type" to "application/json",
+                "x-mes-globalroleid" to "2"
+            )
+        )
+        val r = Http.call("POST", url, body, h, log, "MESH_MATERIALS")
+        if (r.code !in 200..299) {
+            log.meta("MATERIALS_ERR", "http=${r.code}", r.body.take(800))
+            return emptyList()
+        }
+        val out = mutableListOf<String>()
+        try {
+            val root = JSONObject(r.body)
+            val groups = root.optJSONArray("additional_materials") ?: JSONArray()
+            for (i in 0 until groups.length()) {
+                val g = groups.optJSONObject(i) ?: continue
+                val mg = g.optJSONArray("material_groups") ?: continue
+                for (j in 0 until mg.length()) {
+                    val mgroup = mg.optJSONObject(j) ?: continue
+                    val mats = mgroup.optJSONArray("materials") ?: continue
+                    for (k in 0 until mats.length()) {
+                        val m = mats.optJSONObject(k) ?: continue
+                        val urls = m.optJSONArray("urls") ?: continue
+                        for (u in 0 until urls.length()) {
+                            val uo = urls.optJSONObject(u) ?: continue
+                            val link = firstOf(uo, "url", "link", "href")
+                            if (link.isNotBlank()) out.add(link)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            log.meta("MATERIALS_PARSE_ERR", e.message ?: "?", r.body.take(800))
+        }
+        log.meta("MATERIALS", "uuids=${uuids.size} urls=${out.size}", out.take(5).joinToString("\n"))
+        return out
+    }
+
     /** Идём по редиректам uchebnik с теми же cookie, пока не дойдём до challenge. */
     private fun followUchebnik(start: String, token: String): String {
         var cur = start
