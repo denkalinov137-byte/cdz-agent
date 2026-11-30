@@ -11,8 +11,8 @@ android {
         applicationId = "ru.bench.cdz"
         minSdk = 30
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.5-launch"
+        versionCode = 8
+        versionName = "1.6-beta-debug"
     }
 
     compileOptions {
