@@ -2,6 +2,7 @@
 package ru.bench.cdz
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
@@ -70,8 +71,41 @@ class InfoActivity : Activity() {
             if (list.isEmpty()) "Оценок нет" else list.joinToString("\n")
         }
 
-        section("🏆 Рейтинг в классе") {
-            MeshExtras(app.cfg, app.log).rating()
+        section("🕵️ Рейтинг класса (рассекреченный)") {
+            val list = MeshExtras(app.cfg, app.log).classRank()
+            if (list.isEmpty()) "Нет данных. Проверь, что профиль загрузил classUnitId."
+            else list.joinToString("\n") { "${it.place}. ${it.name.ifBlank { "Ученик ${it.guid.take(6)}" }} — ${it.avg}" }
+        }
+
+        section("📚 Рейтинг по предметам (рассекреченный)") {
+            val extras = MeshExtras(app.cfg, app.log)
+            val subjects = extras.subjectPairs()
+            if (subjects.isEmpty()) {
+                "Список предметов пуст"
+            } else {
+                val names = subjects.map { it.second }.toTypedArray()
+                ui.post {
+                    AlertDialog.Builder(this@InfoActivity)
+                        .setTitle("Рейтинг по предмету")
+                        .setItems(names) { _, which ->
+                            out.text = "Загружаю ${names[which]}…"
+                            Thread {
+                                val rank = try {
+                                    extras.classRank(subjects[which].first)
+                                } catch (e: Exception) {
+                                    emptyList()
+                                }
+                                val text = if (rank.isEmpty()) "Нет данных по предмету ${names[which]}"
+                                else rank.joinToString("\n") {
+                                    "${it.place}. ${it.name.ifBlank { "Ученик ${it.guid.take(6)}" }} — ${it.avg}"
+                                }
+                                ui.post { out.text = text }
+                            }.start()
+                        }
+                        .show()
+                }
+                "Выбери предмет в окне"
+            }
         }
 
         section("🎁 Задания за звёзды (можно решать)") {
