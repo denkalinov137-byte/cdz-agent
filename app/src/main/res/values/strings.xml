@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">CDZ Agent</string>
+    <string name="app_name">ЦДЗ — решатор</string>
     <string name="svc_desc">Читает экран, нажимает кнопки и вводит текст по команде модели.</string>
 </resources>
