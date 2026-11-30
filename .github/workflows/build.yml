@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v2.2-submit -y >/dev/null 2>&1 || true
-          gh release create v2.2-submit app/build/outputs/apk/debug/*.apk \
-            --title "ЦДЗ решатор v2.2-submit" \
+          gh release delete v2.3-more-api -y >/dev/null 2>&1 || true
+          gh release create v2.3-more-api app/build/outputs/apk/debug/*.apk \
+            --title "ЦДЗ решатор v2.3-more-api" \
             --notes "Первая версия с реальным API МЭШ/плеера ЦДЗ и полными JSONL-логами"
