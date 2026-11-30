@@ -211,13 +211,15 @@ class MainActivity : Activity() {
             hwContainer.addView(hint("Ничего нет. Нажми «Обновить задания»."))
             return
         }
-        val groups = visible.groupBy { dayTitle(it.date) }.toSortedMap(compareBy<String> {
-            when (it) {
-                "СЕГОДНЯ" -> 0
-                "ЗАВТРА" -> 1
-                else -> 2
-            }
-        })
+        val groups = visible.groupBy { dayTitle(it.date) }.toSortedMap(
+            compareBy<String> {
+                when (it) {
+                    "СЕГОДНЯ" -> 0
+                    "ЗАВТРА" -> 1
+                    else -> 2
+                }
+            }.thenBy { it }
+        )
         groups.forEach { (day, list) ->
             val h = TextView(this).apply {
                 text = "$day  ·  ${list.size}"
