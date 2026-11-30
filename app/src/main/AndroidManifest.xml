@@ -29,6 +29,7 @@
 
         <activity android:name=".ModelActivity" android:exported="false" />
         <activity android:name=".LogActivity" android:exported="false" />
+        <activity android:name=".DebugActivity" android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
